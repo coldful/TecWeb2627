@@ -6,6 +6,8 @@ const BLACK = "black";
 const HUMAN = WHITE;
 const COMPUTER = BLACK;
 
+const SERVER_URL = "http://localhost:8013";
+
 const opponent = color => (color === WHITE ? BLACK : WHITE);
 const byId = id => document.getElementById(id);
 
@@ -382,18 +384,35 @@ function legalMovesForSelected() {
 }
 
 function render() {
-  const turnText = game.finished
-    ? "Partida terminada"
-    : game.turn === HUMAN
-    ? "A sua vez"
-    : "Computador joga";
+  let turnText = "";
+  let dotColor = game.turn;
+
+  if (jogoOnlineAtivo) {
+    if (game.finished) {
+      turnText = "Partida terminada";
+    } else if (turnoOnline === jogadorNick) {
+      turnText = "A sua vez";
+      dotColor = minhaCorOnline === "Blue" ? WHITE : BLACK;
+    } else {
+      turnText = "Vez de " + turnoOnline;
+      dotColor = minhaCorOnline === "Blue" ? BLACK : WHITE;
+    }
+  } else {
+    turnText = game.finished
+      ? "Partida terminada"
+      : game.turn === HUMAN
+      ? "A sua vez"
+      : "Computador joga";
+  }
 
   byId("turn-card").innerHTML = `
-    <span class="turn-dot ${game.turn}"></span>
+    <span class="turn-dot ${dotColor}"></span>
     <span>${turnText}</span>
   `;
 
-  const legal = new Map(legalMovesForSelected().map(move => [move.to, move]));
+  const legal = jogoOnlineAtivo
+    ? new Map()
+    : new Map(legalMovesForSelected().map(move => [move.to, move]));
 
   document.querySelectorAll(".point").forEach(point => {
     const index = Number(point.dataset.index);
@@ -401,9 +420,14 @@ function render() {
 
     point.classList.toggle("selected", index === game.selected);
     point.classList.toggle("legal", legal.has(index));
-    point.classList.toggle("blowable", game.blowable.has(index));
-    point.disabled =
-      game.finished || computerThinking || game.turn === COMPUTER;
+    point.classList.toggle("blowable", !jogoOnlineAtivo && game.blowable.has(index));
+
+    if (jogoOnlineAtivo) {
+      point.disabled = game.finished || turnoOnline !== jogadorNick;
+    } else {
+      point.disabled = game.finished || computerThinking || game.turn === COMPUTER;
+    }
+
     point.replaceChildren();
 
     if (piece) {
@@ -425,6 +449,7 @@ function render() {
 }
 
 function finish(result, winner = null) {
+  fecharUpdate();
   clearChainTimer();
   game.finished = true;
   game.blowable.clear();
@@ -555,6 +580,17 @@ function changeTurn(newBlowable = [], customMessage = null) {
 
 function onPointClick(event) {
   const index = Number(event.currentTarget.dataset.index);
+
+  if (jogoOnlineAtivo) {
+    if (game.finished) return;
+    if (turnoOnline !== jogadorNick) {
+      setMessage("Aguarde pela sua vez.", "warning");
+      return;
+    }
+    enviarJogadaOnline(index);
+    return;
+  }
+
   if (game.finished || computerThinking || game.turn !== HUMAN) return;
 
   // 1. Verifica se o jogador clicou numa peça adversária destacada a vermelho para a soprar
@@ -659,6 +695,10 @@ function openDialog(id) {
 }
 
 function renderScores() {
+  byId("scores-title").textContent = "Classificações locais";
+  document.querySelector("#scores-dialog .small").textContent = "Resultados guardados neste navegador.";
+  document.querySelector("#scores-dialog thead tr").innerHTML = "<th>Resultado</th><th>Vencedor</th><th>Data</th>";
+
   const scores = JSON.parse(localStorage.getItem("alquerque-scores") || "[]");
   const body = byId("scores-body");
   body.replaceChildren();
@@ -679,15 +719,370 @@ function renderScores() {
   });
 }
 
-// Eventos da Interface
-byId("settings-form").addEventListener("submit", event => {
+/*Registro do jogador*/
+let jogadorNick = "";
+let jogadorPassword = "";
+
+async function fazerLogin() {
+  const nick = document.getElementById("username").value;
+  const password = document.getElementById("password").value;
+  const msg = document.getElementById("message");
+
+  if (nick === "" || password === "") {
+    msg.textContent = "Preenche o utilizador e a palavra-passe.";
+    msg.className = "message warning";
+    return;
+  }
+
+  try {
+    const resposta = await fetch(`${SERVER_URL}/register`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        nick: nick,
+        password: password
+      })
+    });
+
+    const dados = await resposta.json();
+    console.log("Resposta register:", dados);
+
+    if (dados.error) {
+      msg.textContent = "Erro no login: " + dados.error;
+      msg.className = "message warning";
+    } else {
+      jogadorNick = nick;
+      jogadorPassword = password;
+      msg.textContent = "Sessão iniciada como " + jogadorNick + "!";
+      msg.className = "message success";
+    }
+  } catch (erro) {
+    msg.textContent = "Erro ao ligar ao servidor.";
+    msg.className = "message warning";
+    console.error(erro);
+  }
+}
+/*Fim do resgisto do jogador*/
+
+/*Join*/
+let jogoId = "";
+let minhaCorOnline = "";
+let turnoOnline = "";
+let jogoOnlineAtivo = false;
+let canalEventos = null;
+
+function fecharUpdate() {
+  if (canalEventos !== null) {
+    canalEventos.close();
+    canalEventos = null;
+  }
+}
+
+function iniciarUpdate() {
+  fecharUpdate();
+
+  const url = `${SERVER_URL}/update?nick=` + encodeURIComponent(jogadorNick) + "&game=" + encodeURIComponent(jogoId);
+  canalEventos = new EventSource(url);
+
+  canalEventos.onmessage = function(event) {
+    const dados = JSON.parse(event.data);
+    console.log("Mensagem do servidor (update):", dados);
+
+    if (dados.error) {
+      setMessage("Erro do servidor: " + dados.error, "warning");
+      return;
+    }
+
+    if (dados.players) {
+      minhaCorOnline = dados.players[jogadorNick];
+    }
+
+    if (dados.pieces) {
+      jogoOnlineAtivo = true;
+      game.finished = false;
+
+      for (let linha = 0; linha < 5; linha++) {
+        for (let coluna = 0; coluna < 5; coluna++) {
+          const casa = dados.pieces[linha][coluna];
+          const indice = linha * 5 + coluna;
+
+          if (casa === "Blue") {
+            game.board[indice] = WHITE;
+          } else if (casa === "Red") {
+            game.board[indice] = BLACK;
+          } else {
+            game.board[indice] = null;
+          }
+        }
+      }
+    }
+
+    if (dados.selected && dados.selected.length > 0) {
+      const ultima = dados.selected[dados.selected.length - 1];
+      game.selected = ultima.row * 5 + ultima.column;
+    } else if (dados.selected) {
+      game.selected = null;
+    }
+
+if (dados.turn) {
+      turnoOnline = dados.turn;
+      if (turnoOnline === jogadorNick) {
+        setMessage("É a sua vez! (" + minhaCorOnline + ")", "success");
+      } else {
+        setMessage("À espera da jogada de " + turnoOnline + "...", "info");
+      }
+    }
+
+    if (dados.acceptedDraw && dados.winner === undefined) {
+      if (dados.acceptedDraw.includes(jogadorNick)) {
+        setMessage("Proposta de empate enviada. A aguardar resposta do adversário.", "info");
+      } else {
+        setMessage("O adversário propôs empate! Pode aceitar na janela ou no botão.", "warning");
+        byId("draw-text").textContent = "O adversário propôs empate. Pretende aceitar?";
+        if (!byId("draw-dialog").open) {
+          openDialog("draw-dialog");
+        }
+      }
+    }
+
+    if (dados.winner !== undefined) {
+      fecharUpdate();
+      game.finished = true;
+      jogoOnlineAtivo = false;
+      jogoId = "";
+      game.selected = null;
+
+      if (byId("draw-dialog").open) {
+        byId("draw-dialog").close();
+      }
+
+      if (dados.winner === jogadorNick) {
+        setMessage("Parabéns! Venceu a partida!", "success");
+      } else if (dados.winner === null) {
+        if (dados.acceptedDraw && dados.acceptedDraw.length >= 2) {
+          setMessage("Empate acordado por ambos os jogadores.", "success");
+        } else {
+          setMessage("Partida terminada sem vencedor.", "info");
+        }
+      } else {
+        setMessage("Fim do jogo. O vencedor foi " + dados.winner + ".", "warning");
+      }
+    }
+
+    createBoard();
+    render();
+  };
+
+  canalEventos.onerror = function(erro) {
+    console.error("Erro na ligação update:", erro);
+  };
+}
+
+async function enviarJogadaOnline(indice) {
+  const linha = Math.floor(indice / 5);
+  const coluna = indice % 5;
+
+  try {
+    const resposta = await fetch(`${SERVER_URL}/notify`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        nick: jogadorNick,
+        password: jogadorPassword,
+        game: jogoId,
+        position: {
+          row: linha,
+          column: coluna
+        }
+      })
+    });
+
+    const dados = await resposta.json();
+    console.log("Resposta notify:", dados);
+
+    if (dados.error) {
+      setMessage("Jogada inválida: " + dados.error, "warning");
+    }
+  } catch (erro) {
+    setMessage("Erro ao enviar jogada para o servidor.", "warning");
+    console.error(erro);
+  }
+}
+
+async function entrarJogoOnline(grupo) {
+  const msg = document.getElementById("message");
+
+  if (jogadorNick === "" || jogadorPassword === "") {
+    msg.textContent = "Faz login primeiro antes de entrar numa partida online.";
+    msg.className = "message warning";
+    return;
+  }
+
+  if (grupo === "") {
+    msg.textContent = "Indica o número do teu grupo.";
+    msg.className = "message warning";
+    return;
+  }
+
+  try {
+    const resposta = await fetch(`${SERVER_URL}/join`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        group: Number(grupo),
+        nick: jogadorNick,
+        password: jogadorPassword
+      })
+    });
+
+    const dados = await resposta.json();
+    console.log("Resposta join:", dados);
+
+    if (dados.error) {
+      msg.textContent = "Erro ao entrar no jogo: " + dados.error;
+      msg.className = "message warning";
+    } else {
+      jogoId = dados.game;
+      msg.textContent = "À espera de adversário... (Jogo: " + jogoId + ")";
+      msg.className = "message info";
+      iniciarUpdate();
+    }
+  } catch (erro) {
+    msg.textContent = "Erro ao ligar ao servidor.";
+    msg.className = "message warning";
+    console.error(erro);
+  }
+}
+
+async function desistirOnline() {
+  try {
+    const resposta = await fetch(`${SERVER_URL}/leave`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        nick: jogadorNick,
+        password: jogadorPassword,
+        game: jogoId
+      })
+    });
+
+    const dados = await resposta.json();
+    console.log("Resposta leave:", dados);
+
+    if (dados.error) {
+      setMessage("Erro ao sair: " + dados.error, "warning");
+    }
+  } catch (erro) {
+    setMessage("Erro ao ligar ao servidor.", "warning");
+    console.error(erro);
+  }
+}
+
+async function proporEmpateOnline() {
+  try {
+    const resposta = await fetch(`${SERVER_URL}/draw`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        nick: jogadorNick,
+        password: jogadorPassword,
+        game: jogoId
+      })
+    });
+
+    const dados = await resposta.json();
+    console.log("Resposta draw:", dados);
+
+    if (dados.error) {
+      setMessage("Erro ao propor empate: " + dados.error, "warning");
+    }
+  } catch (erro) {
+    setMessage("Erro ao ligar ao servidor.", "warning");
+    console.error(erro);
+  }
+}
+
+async function mostrarRankingOnline() {
+  const grupo = document.getElementById("group-id").value;
+
+  if (grupo === "") {
+    setMessage("Indica o número do teu grupo para ver a tabela classificativa online.", "warning");
+    return;
+  }
+
+  try {
+    const resposta = await fetch(`${SERVER_URL}/ranking`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        group: Number(grupo)
+      })
+    });
+
+    const dados = await resposta.json();
+    console.log("Resposta ranking:", dados);
+
+    if (dados.error) {
+      setMessage("Erro ao obter classificações: " + dados.error, "warning");
+      return;
+    }
+
+    byId("scores-title").textContent = "Classificações online (Grupo " + grupo + ")";
+    document.querySelector("#scores-dialog .small").textContent = "Tabela classificativa devolvida pelo servidor.";
+    document.querySelector("#scores-dialog thead tr").innerHTML = "<th>Jogador</th><th>Vitórias</th><th>Jogos</th>";
+
+    const body = byId("scores-body");
+    body.replaceChildren();
+
+    if (!dados.ranking || dados.ranking.length === 0) {
+      const row = body.insertRow();
+      const cell = row.insertCell();
+      cell.colSpan = 3;
+      cell.textContent = "Ainda não há classificações para este grupo.";
+    } else {
+      dados.ranking.forEach(item => {
+        const row = body.insertRow();
+        row.insertCell().textContent = item.nick;
+        row.insertCell().textContent = item.victories;
+        row.insertCell().textContent = item.games;
+      });
+    }
+
+    openDialog("scores-dialog");
+  } catch (erro) {
+    setMessage("Erro ao ligar ao servidor.", "warning");
+    console.error(erro);
+  }
+}
+
+document.getElementById("settings-form").addEventListener("submit", function(event) {
   event.preventDefault();
   clearChainTimer();
   computerThinking = false;
+  jogoOnlineAtivo = false;
+  fecharUpdate();
 
-  const firstInput = document.querySelector(
-    'input[name="first-player"]:checked'
-  );
+  const modo = document.getElementById("game-mode").value;
+
+  if (modo === "online") {
+    const grupo = document.getElementById("group-id").value;
+    entrarJogoOnline(grupo);
+    return;
+  }
+
+  const firstInput = document.querySelector('input[name="first-player"]:checked');
   const first = firstInput ? firstInput.value : HUMAN;
 
   game.start(first);
@@ -703,37 +1098,67 @@ byId("settings-form").addEventListener("submit", event => {
     render();
   }
 });
+/*Fim Join*/
+
+document.getElementById("login-button").addEventListener("click", fazerLogin);
+
 
 byId("rules-button").addEventListener("click", () =>
   openDialog("rules-dialog")
 );
 
 byId("draw-button").addEventListener("click", () => {
-  if (!game.finished) openDialog("draw-dialog");
+  if (jogoOnlineAtivo) {
+    if (!game.finished) {
+      byId("draw-text").textContent = "Pretende propor ou confirmar empate nesta partida online?";
+      openDialog("draw-dialog");
+    }
+    return;
+  }
+
+  if (!game.finished) {
+    byId("draw-text").textContent = "Pretende terminar a partida empatada?";
+    openDialog("draw-dialog");
+  }
 });
 
 byId("accept-draw").addEventListener("click", () => {
   byId("draw-dialog").close();
-  finish("empate");
+
+  if (jogoOnlineAtivo) {
+    proporEmpateOnline();
+  } else {
+    finish("empate");
+  }
 });
 
 byId("resign-button").addEventListener("click", () => {
+  if (canalEventos !== null) {
+    const pergunta = jogoOnlineAtivo
+      ? "Desiste da partida online?"
+      : "Deseja cancelar a espera por adversário?";
+
+    if (window.confirm(pergunta)) {
+      desistirOnline();
+    }
+    return;
+  }
+
   if (!game.finished && window.confirm("Desiste da partida?")) {
     finish("desistência", COMPUTER);
   }
 });
 
 byId("scores-button").addEventListener("click", () => {
-  renderScores();
-  openDialog("scores-dialog");
-});
+  const modo = document.getElementById("game-mode").value;
 
-byId("login-button").addEventListener("click", () =>
-  setMessage(
-    "A autenticação estará disponível numa próxima entrega.",
-    "info"
-  )
-);
+  if (modo === "online") {
+    mostrarRankingOnline();
+  } else {
+    renderScores();
+    openDialog("scores-dialog");
+  }
+});
 
 document.querySelectorAll("[data-close]").forEach(button =>
   button.addEventListener("click", () => byId(button.dataset.close).close())

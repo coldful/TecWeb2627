@@ -22,10 +22,19 @@
     <aside class="panel settings" aria-labelledby="settings-title">
       <h1 id="settings-title">Nova partida</h1>
       <form id="settings-form">
+        <!--seletor de modo online/local rr-->
         <fieldset>
-          <legend>Modo</legend>
-          <p class="small">Joga com as peças claras contra o computador.</p>
-        </fieldset>
+        <legend>Modo</legend>
+        <label for="game-mode">Tipo de partida</label>
+        <select id="game-mode">
+          <option value="local" selected>Contra computador</option>
+          <option value="online">Multijogador</option>
+        </select>
+
+        <label for="group-id">Número do grupo</label>
+        <input type="number" id="group-id" placeholder="Ex: 13">
+      </fieldset>
+      <!--/rr-->
         <fieldset>
           <label for="difficulty"><strong>Dificuldade</strong></label>
           <select id="difficulty" name="difficulty">
@@ -36,6 +45,15 @@
         </fieldset>
         <button class="primary" type="submit">Começar partida</button>
       </form>
+
+      <section class="login" aria-labelledby="login-title">
+        <h2 id="login-title">Identificação</h2>
+        <label for="username">Utilizador</label>
+        <input id="username" type="text" autocomplete="username" placeholder="nome do jogador">
+        <label for="password">Palavra-passe</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
+        <button type="button" id="login-button">Entrar</button>
+      </section>
     </aside>
 
     <section class="game-area" aria-label="Jogo de Alquerque">
