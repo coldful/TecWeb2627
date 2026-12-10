@@ -384,31 +384,35 @@ function legalMovesForSelected() {
 }
 
 function render() {
-  let turnText = "";
-  let dotColor = game.turn;
+  const turnCard = byId("turn-card");
 
-  if (jogoOnlineAtivo) {
-    if (game.finished) {
-      turnText = "Partida terminada";
-    } else if (turnoOnline === jogadorNick) {
-      turnText = "A sua vez";
-      dotColor = minhaCorOnline === "Blue" ? WHITE : BLACK;
+  if (turnCard) {
+    let turnText = "";
+    let dotColor = game.turn;
+
+    if (jogoOnlineAtivo) {
+      if (game.finished) {
+        turnText = "Partida terminada";
+      } else if (turnoOnline === jogadorNick) {
+        turnText = "A sua vez";
+        dotColor = minhaCorOnline === "Blue" ? WHITE : BLACK;
+      } else {
+        turnText = "Vez de " + turnoOnline;
+        dotColor = minhaCorOnline === "Blue" ? BLACK : WHITE;
+      }
     } else {
-      turnText = "Vez de " + turnoOnline;
-      dotColor = minhaCorOnline === "Blue" ? BLACK : WHITE;
+      turnText = game.finished
+        ? "Partida terminada"
+        : game.turn === HUMAN
+        ? "A sua vez"
+        : "Computador joga";
     }
-  } else {
-    turnText = game.finished
-      ? "Partida terminada"
-      : game.turn === HUMAN
-      ? "A sua vez"
-      : "Computador joga";
-  }
 
-  byId("turn-card").innerHTML = `
-    <span class="turn-dot ${dotColor}"></span>
-    <span>${turnText}</span>
-  `;
+    turnCard.innerHTML = `
+      <span class="turn-dot ${dotColor}"></span>
+      <span>${turnText}</span>
+    `;
+  }
 
   const legal = jogoOnlineAtivo
     ? new Map()
@@ -695,21 +699,26 @@ function openDialog(id) {
 }
 
 function renderScores() {
-  byId("scores-title").textContent = "Classificações locais";
-  document.querySelector("#scores-dialog .small").textContent = "Resultados guardados neste navegador.";
-  document.querySelector("#scores-dialog thead tr").innerHTML = "<th>Resultado</th><th>Vencedor</th><th>Data</th>";
+  byId("account-title").textContent = "Classificações locais";
+  const subtitle = document.querySelector("#history-panel h3");
+  if (subtitle) subtitle.textContent = "Últimas partidas";
+  document.querySelector("#scores-table thead tr").innerHTML =
+    "<th>Resultado</th><th>Vencedor</th><th>Data</th>";
 
   const scores = JSON.parse(localStorage.getItem("alquerque-scores") || "[]");
   const body = byId("scores-body");
+  const emptyMsg = byId("scores-empty");
   body.replaceChildren();
 
   if (!scores.length) {
-    const row = body.insertRow();
-    const cell = row.insertCell();
-    cell.colSpan = 3;
-    cell.textContent = "Ainda não há partidas terminadas.";
+    if (emptyMsg) {
+      emptyMsg.textContent = "Ainda não há partidas terminadas.";
+      emptyMsg.hidden = false;
+    }
     return;
   }
+
+  if (emptyMsg) emptyMsg.hidden = true;
 
   scores.forEach(score => {
     const row = body.insertRow();
@@ -719,6 +728,7 @@ function renderScores() {
   });
 }
 
+
 /*Registro do jogador*/
 let jogadorNick = "";
 let jogadorPassword = "";
@@ -727,6 +737,7 @@ async function fazerLogin() {
   const nick = document.getElementById("username").value;
   const password = document.getElementById("password").value;
   const msg = document.getElementById("message");
+  const status = document.getElementById("user_status");
 
   if (nick === "" || password === "") {
     msg.textContent = "Preenche o utilizador e a palavra-passe.";
@@ -755,8 +766,14 @@ async function fazerLogin() {
     } else {
       jogadorNick = nick;
       jogadorPassword = password;
+      status.textContent = nick;
       msg.textContent = "Sessão iniciada como " + jogadorNick + "!";
       msg.className = "message success";
+      
+      const statusDot = document.querySelector(".account-status");
+      if (statusDot) {
+        statusDot.style.background = "#2e7d32";
+      }
     }
   } catch (erro) {
     msg.textContent = "Erro ao ligar ao servidor.";
@@ -1039,19 +1056,23 @@ async function mostrarRankingOnline() {
       return;
     }
 
-    byId("scores-title").textContent = "Classificações online (Grupo " + grupo + ")";
-    document.querySelector("#scores-dialog .small").textContent = "Tabela classificativa devolvida pelo servidor.";
-    document.querySelector("#scores-dialog thead tr").innerHTML = "<th>Jogador</th><th>Vitórias</th><th>Jogos</th>";
+    byId("account-title").textContent = "Classificações online (Grupo " + grupo + ")";
+    const subtitle = document.querySelector("#history-panel h3");
+    if (subtitle) subtitle.textContent = "Tabela classificativa devolvida pelo servidor";
+    document.querySelector("#scores-table thead tr").innerHTML =
+      "<th>Jogador</th><th>Vitórias</th><th>Jogos</th>";
 
     const body = byId("scores-body");
+    const emptyMsg = byId("scores-empty");
     body.replaceChildren();
 
     if (!dados.ranking || dados.ranking.length === 0) {
-      const row = body.insertRow();
-      const cell = row.insertCell();
-      cell.colSpan = 3;
-      cell.textContent = "Ainda não há classificações para este grupo.";
+      if (emptyMsg) {
+        emptyMsg.textContent = "Ainda não há classificações para este grupo.";
+        emptyMsg.hidden = false;
+      }
     } else {
+      if (emptyMsg) emptyMsg.hidden = true;
       dados.ranking.forEach(item => {
         const row = body.insertRow();
         row.insertCell().textContent = item.nick;
@@ -1060,12 +1081,13 @@ async function mostrarRankingOnline() {
       });
     }
 
-    openDialog("scores-dialog");
+    openDialog("account-dialog");
   } catch (erro) {
     setMessage("Erro ao ligar ao servidor.", "warning");
     console.error(erro);
   }
 }
+
 
 document.getElementById("settings-form").addEventListener("submit", function(event) {
   event.preventDefault();
@@ -1149,7 +1171,8 @@ byId("resign-button").addEventListener("click", () => {
   }
 });
 
-byId("scores-button").addEventListener("click", () => {
+// o '?' é só um atalho pra n ter q verificar se 'botao !=== null'
+byId("scores-button")?.addEventListener("click", () => {
   const modo = document.getElementById("game-mode").value;
 
   if (modo === "online") {
