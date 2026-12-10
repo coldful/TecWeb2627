@@ -88,28 +88,26 @@
   </dialog>
 
   <dialog id="account-dialog" aria-labelledby="account-title">
-    <div class="dialog-head"><h2 id="account-title">Conta</h2><button type="button" class="close" data-close="account-dialog" aria-label="Fechar">×</button></div>
-    <div class="tabs" role="tablist" aria-label="Conta">
-      <button class="tab active" id="history-tab" type="button" role="tab" aria-selected="true">Classificações</button>
-      <button class="tab" id="register-tab" type="button" role="tab" aria-selected="false">Registo</button>
+    <div class="dialog-head">
+      <h2 id="account-title">Classificações</h2>
+      <button type="button" class="close" data-close="account-dialog" aria-label="Fechar">×</button>
     </div>
-    <section id="history-panel" class="account-content" role="tabpanel" aria-labelledby="history-tab">
-      <h3>Últimas partidas</h3>
-      <p id="scores-empty" class="small">Ainda não há partidas terminadas.</p>
-      <table id="scores-table"><thead><tr><th>Resultado</th><th>Vencedor</th><th>Data</th></tr></thead><tbody id="scores-body"></tbody></table>
-    </section>
-    <section id="register-panel" class="account-content" role="tabpanel" aria-labelledby="register-tab" hidden>
-      <form id="login-form" class="login-form">
-        <label for="username">Utilizador</label>
-        <input id="username" name="username" type="text" autocomplete="username" placeholder="nome do jogador">
-        <label for="password">Palavra-passe</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="••••••••">
-        <button class="primary" type="submit">Entrar</button>
-      </form>
+    <div class="tabs" role="tablist" aria-label="Tipo de classificação">
+      <button class="tab active" id="online-tab" type="button" role="tab" aria-selected="true">Multijogador</button>
+      <button class="tab" id="local-tab" type="button" role="tab" aria-selected="false">Contra computador</button>
+    </div>
+    <section id="history-panel" class="account-content" role="tabpanel">
+      <h3 id="scores-subtitle">Tabela classificativa devolvida pelo servidor</h3>
+      <p id="scores-empty" class="small" hidden>Ainda não há partidas terminadas.</p>
+      <table id="scores-table">
+        <thead>
+          <tr><th>Jogador</th><th>Vitórias</th><th>Jogos</th></tr>
+        </thead>
+        <tbody id="scores-body"></tbody>
+      </table>
     </section>
   </dialog>
 
-  <script src="ai.js" defer></script>
   <script src="game.js" defer></script>
 </body>
 </html>

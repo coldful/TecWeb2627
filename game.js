@@ -123,7 +123,7 @@ function startChainTimer() {
 
     const msg = `o jogador ${playerColor} não concluiu uma captura multipla, o jogador ${oppColor} pode soprar a peça`;
     changeTurn([offenderPiece], msg);
-  }, 3000);
+  }, 6000);
 }
 
 function destinationsOn(board, from, captureOnly = false, visited = new Set()) {
@@ -384,36 +384,6 @@ function legalMovesForSelected() {
 }
 
 function render() {
-  const turnCard = byId("turn-card");
-
-  if (turnCard) {
-    let turnText = "";
-    let dotColor = game.turn;
-
-    if (jogoOnlineAtivo) {
-      if (game.finished) {
-        turnText = "Partida terminada";
-      } else if (turnoOnline === jogadorNick) {
-        turnText = "A sua vez";
-        dotColor = minhaCorOnline === "Blue" ? WHITE : BLACK;
-      } else {
-        turnText = "Vez de " + turnoOnline;
-        dotColor = minhaCorOnline === "Blue" ? BLACK : WHITE;
-      }
-    } else {
-      turnText = game.finished
-        ? "Partida terminada"
-        : game.turn === HUMAN
-        ? "A sua vez"
-        : "Computador joga";
-    }
-
-    turnCard.innerHTML = `
-      <span class="turn-dot ${dotColor}"></span>
-      <span>${turnText}</span>
-    `;
-  }
-
   const legal = jogoOnlineAtivo
     ? new Map()
     : new Map(legalMovesForSelected().map(move => [move.to, move]));
@@ -562,7 +532,7 @@ function changeTurn(newBlowable = [], customMessage = null) {
 
   const moves = game.allMoves(game.turn);
   if (!moves.length && game.blowable.size === 0) {
-    finish("sem movimentos", opponent(game.turn));
+    finish("captura total", opponent(game.turn));
     return;
   }
 
@@ -638,7 +608,7 @@ function onPointClick(event) {
         const more = game.destinations(game.selected, true);
         if (more.length) {
           setMessage(
-            "Captura feita! Tem 3 segundos para continuar a captura múltipla.",
+            "Captura feita! Tem 6 segundos para continuar a captura múltipla.",
             "warning"
           );
           render();
@@ -695,13 +665,32 @@ function onPointClick(event) {
 }
 
 function openDialog(id) {
-  byId(id).showModal();
+  const dialog = byId(id);
+  if (dialog && !dialog.open) {
+    dialog.showModal();
+  }
+}
+
+
+function alternarAbaRanking(tipo) {
+  const isOnline = tipo === "online";
+  const onlineTab = byId("online-tab");
+  const localTab = byId("local-tab");
+
+  if (onlineTab && localTab) {
+    onlineTab.classList.toggle("active", isOnline);
+    onlineTab.setAttribute("aria-selected", String(isOnline));
+    localTab.classList.toggle("active", !isOnline);
+    localTab.setAttribute("aria-selected", String(!isOnline));
+  }
 }
 
 function renderScores() {
+  alternarAbaRanking("local");
   byId("account-title").textContent = "Classificações locais";
-  const subtitle = document.querySelector("#history-panel h3");
-  if (subtitle) subtitle.textContent = "Últimas partidas";
+  const subtitle = byId("scores-subtitle");
+  if (subtitle) subtitle.textContent = "Partidas contra o computador guardadas neste navegador";
+
   document.querySelector("#scores-table thead tr").innerHTML =
     "<th>Resultado</th><th>Vencedor</th><th>Data</th>";
 
@@ -712,7 +701,7 @@ function renderScores() {
 
   if (!scores.length) {
     if (emptyMsg) {
-      emptyMsg.textContent = "Ainda não há partidas terminadas.";
+      emptyMsg.textContent = "Ainda não há partidas terminadas contra o computador.";
       emptyMsg.hidden = false;
     }
     return;
@@ -1030,10 +1019,26 @@ async function proporEmpateOnline() {
 }
 
 async function mostrarRankingOnline() {
+  alternarAbaRanking("online");
   const grupo = document.getElementById("group-id").value;
+  const body = byId("scores-body");
+  const emptyMsg = byId("scores-empty");
+  const subtitle = byId("scores-subtitle");
+
+  byId("account-title").textContent = grupo
+    ? "Classificações online (Grupo " + grupo + ")"
+    : "Classificações online";
+  if (subtitle) subtitle.textContent = "Tabela classificativa devolvida pelo servidor";
+  document.querySelector("#scores-table thead tr").innerHTML =
+    "<th>Jogador</th><th>Vitórias</th><th>Jogos</th>";
+  body.replaceChildren();
 
   if (grupo === "") {
-    setMessage("Indica o número do teu grupo para ver a tabela classificativa online.", "warning");
+    if (emptyMsg) {
+      emptyMsg.textContent = "Indica o número do teu grupo no painel lateral para consultar o ranking online.";
+      emptyMsg.hidden = false;
+    }
+    openDialog("account-dialog");
     return;
   }
 
@@ -1049,22 +1054,15 @@ async function mostrarRankingOnline() {
     });
 
     const dados = await resposta.json();
-    console.log("Resposta ranking:", dados);
 
     if (dados.error) {
-      setMessage("Erro ao obter classificações: " + dados.error, "warning");
+      if (emptyMsg) {
+        emptyMsg.textContent = "Erro ao obter classificações: " + dados.error;
+        emptyMsg.hidden = false;
+      }
+      openDialog("account-dialog");
       return;
     }
-
-    byId("account-title").textContent = "Classificações online (Grupo " + grupo + ")";
-    const subtitle = document.querySelector("#history-panel h3");
-    if (subtitle) subtitle.textContent = "Tabela classificativa devolvida pelo servidor";
-    document.querySelector("#scores-table thead tr").innerHTML =
-      "<th>Jogador</th><th>Vitórias</th><th>Jogos</th>";
-
-    const body = byId("scores-body");
-    const emptyMsg = byId("scores-empty");
-    body.replaceChildren();
 
     if (!dados.ranking || dados.ranking.length === 0) {
       if (emptyMsg) {
@@ -1104,21 +1102,10 @@ document.getElementById("settings-form").addEventListener("submit", function(eve
     return;
   }
 
-  const firstInput = document.querySelector('input[name="first-player"]:checked');
-  const first = firstInput ? firstInput.value : HUMAN;
-
-  game.start(first);
+  game.start(HUMAN);
   createBoard();
-
-  if (first === COMPUTER) {
-    computerThinking = true;
-    setMessage("O computador está a pensar…");
-    render();
-    window.setTimeout(computerMove, 250);
-  } else {
-    setMessage("A sua vez. Selecione uma peça.");
-    render();
-  }
+  setMessage("A sua vez. Selecione uma peça.");
+  render();
 });
 /*Fim Join*/
 
@@ -1179,9 +1166,20 @@ byId("scores-button")?.addEventListener("click", () => {
     mostrarRankingOnline();
   } else {
     renderScores();
-    openDialog("scores-dialog");
+    openDialog("account-dialog");
   }
 });
+
+byId("online-tab")?.addEventListener("click", () => {
+  mostrarRankingOnline();
+});
+
+byId("local-tab")?.addEventListener("click", () => {
+  renderScores();
+});
+
+byId("account-button")?.addEventListener("click", () => byId("username")?.focus());
+
 
 document.querySelectorAll("[data-close]").forEach(button =>
   button.addEventListener("click", () => byId(button.dataset.close).close())
