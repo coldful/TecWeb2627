@@ -3,7 +3,7 @@
 const http = require("http");
 const { registrar } = require("./utilizadores");
 const { consultar } = require("./ranking");
-const { jogos, entrar, sair, estadoAtualJogo } = require("./jogos");
+const { jogos, entrar, sair, empatar, notificar, estadoAtualJogo } = require("./jogos");
 
 const PORTA = 8013;
 
@@ -131,6 +131,19 @@ const servidor = http.createServer(async (req, res) => {
             enviarResposta(res, resposta.status, resposta.body);
             return;
         }
+
+        if (pathname === "/draw") {
+            const resposta = empatar(dados);
+            enviarResposta(res, resposta.status, resposta.body);
+            return;
+        }
+
+        if (pathname === "/notify") {
+            const resposta = notificar(dados);
+            enviarResposta(res, resposta.status, resposta.body);
+            return;
+        }
+
     }
 
     enviarResposta(res, 404, { error: "Unknown endpoint" });

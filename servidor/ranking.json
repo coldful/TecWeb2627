@@ -1,12 +1,12 @@
 {
   "13": {
     "player1": {
-      "victories": 0,
-      "games": 1
+      "victories": 1,
+      "games": 4
     },
     "player2": {
-      "victories": 1,
-      "games": 1
+      "victories": 3,
+      "games": 4
     }
   }
 }
